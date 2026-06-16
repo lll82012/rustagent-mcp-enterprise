@@ -8,6 +8,9 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // ─── Load .env file (if present) ───────────────────────────────────────
+    let _ = dotenvy::dotenv();
+
     // ─── Initialize logging ────────────────────────────────────────────────
 
     // Load log level from environment or default to "info"

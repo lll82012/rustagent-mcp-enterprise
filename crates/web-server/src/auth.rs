@@ -17,6 +17,7 @@ use common::errors::AuthError;
 use common::AppError;
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Claims stored in the JWT token.
@@ -69,7 +70,7 @@ impl AuthService {
         };
 
         encode(&Header::default(), &claims, &self.encoding_key)
-            .map_err(|e| AuthError::InvalidToken.into())
+            .map_err(|_e| AuthError::InvalidToken.into())
     }
 
     /// Validate a JWT token and return the claims.
@@ -148,29 +149,15 @@ pub struct AuthenticatedUser {
 /// }
 /// ```
 #[axum::async_trait]
-impl<S> FromRequestParts<S> for AuthenticatedUser
-where
-    S: Send + Sync,
+impl FromRequestParts<Arc<crate::state::AppState>> for AuthenticatedUser
 {
     type Rejection = Response;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        // Extract the auth service from the request extensions
-        let auth_service = parts
-            .extensions
-            .get::<std::sync::Arc<AuthService>>()
-            .cloned();
-
-        let auth_service = match auth_service {
-            Some(auth) => auth,
-            None => {
-                return Err((
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({"error": "Auth service not configured"})),
-                )
-                    .into_response());
-            }
-        };
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<crate::state::AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        let auth_service = state.auth_service.clone();
 
         // Get the Authorization header
         let auth_header = parts

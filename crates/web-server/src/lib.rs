@@ -51,16 +51,28 @@ pub async fn start_server(config: AppConfig) -> anyhow::Result<()> {
         config.llm.max_retries,
     ));
 
-    // RAG service (if configured)
-    let rag_service = match create_rag_service(&config, llm_client.clone()).await {
-        Ok(rag) => {
+    // RAG service (if configured) — with 3-second timeout for Qdrant connection
+    let rag_service = match tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        create_rag_service(&config, llm_client.clone()),
+    )
+    .await
+    {
+        Ok(Ok(rag)) => {
             let rag = Arc::new(rag);
-            // Initialize the vector store collection
-            rag.initialize().await?;
-            Some(rag)
+            match tokio::time::timeout(std::time::Duration::from_secs(3), rag.initialize()).await {
+                Ok(Ok(())) => {
+                    tracing::info!("RAG service initialized successfully");
+                    Some(rag)
+                }
+                _ => {
+                    tracing::warn!("RAG initialization timed out or failed (continuing without RAG)");
+                    None
+                }
+            }
         }
-        Err(e) => {
-            tracing::warn!("RAG service initialization failed (continuing without RAG): {}", e);
+        _ => {
+            tracing::warn!("RAG service creation timed out or failed (continuing without RAG)");
             None
         }
     };

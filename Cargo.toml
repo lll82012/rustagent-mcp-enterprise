@@ -24,6 +24,9 @@ tracing-subscriber.workspace = true
 # Error handling
 anyhow.workspace = true
 
+# Environment
+dotenvy.workspace = true
+
 [workspace]
 members = [
     "crates/common",
