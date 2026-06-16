@@ -1,0 +1,57 @@
+[package]
+name = "web-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Axum-based REST API server with JWT auth, SSE streaming, and rate limiting"
+
+[dependencies]
+# Internal
+common = { path = "../common" }
+agent-core = { path = "../agent-core" }
+rag-service = { path = "../rag-service" }
+mcp-protocol = { path = "../mcp-protocol" }
+llm-client = { path = "../llm-client" }
+
+# Web framework
+axum.workspace = true
+axum-extra.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+hyper.workspace = true
+
+# Async
+tokio.workspace = true
+tokio-stream.workspace = true
+futures.workspace = true
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
+
+# Auth
+jsonwebtoken.workspace = true
+argon2.workspace = true
+
+# Error handling
+thiserror.workspace = true
+anyhow.workspace = true
+
+# Logging
+tracing.workspace = true
+
+# UUID
+uuid.workspace = true
+
+# Chrono
+chrono.workspace = true
+
+# Bytes
+bytes.workspace = true
+
+# MIME
+mime_guess.workspace = true
+mime.workspace = true
+
+# HTTP client (for proxying)
+reqwest.workspace = true

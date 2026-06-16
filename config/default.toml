@@ -1,0 +1,55 @@
+# RustAgent MCP Enterprise — Default Configuration
+# All values can be overridden by environment-specific config files
+# or by setting RUSTAGENT__<section>__<key> environment variables.
+
+[server]
+host = "0.0.0.0"
+port = 8080
+max_body_size = 10485760  # 10 MB
+timeout_secs = 30
+
+[database]
+url = "postgres://rustagent:rustagent@localhost:5432/rustagent"
+max_connections = 10
+connect_timeout_secs = 5
+log_queries = false
+
+[qdrant]
+url = "http://localhost:6334"
+collection_name = "rustagent_documents"
+vector_dim = 1536
+distance = "Cosine"
+
+[llm]
+# IMPORTANT: Set your API key via RUSTAGENT__LLM__API_KEY env var, not here!
+api_key = ""
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o"
+embedding_model = "text-embedding-3-small"
+max_tokens = 4096
+temperature = 0.7
+timeout_secs = 120
+max_retries = 3
+
+[rag]
+chunk_size = 512
+chunk_overlap = 64
+top_k = 5
+similarity_threshold = 0.7
+vector_weight = 0.7
+max_document_size = 52428800  # 50 MB
+
+[auth]
+# IMPORTANT: Override this with a strong random secret in production!
+jwt_secret = "change-me-to-a-random-secret-in-production"
+token_expiry_secs = 86400  # 24 hours
+token_issuer = "rustagent-mcp"
+
+[rate_limit]
+requests_per_minute = 60
+burst_size = 10
+
+[logging]
+level = "info"
+format = "pretty"
+# file_path = "/var/log/rustagent/app.log"

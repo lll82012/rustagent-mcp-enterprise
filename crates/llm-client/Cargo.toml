@@ -1,0 +1,36 @@
+[package]
+name = "llm-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "LLM client wrapper supporting OpenAI-compatible APIs with streaming and retry logic"
+
+[dependencies]
+# Internal
+common = { path = "../common" }
+
+# OpenAI client
+async-openai.workspace = true
+
+# Async
+tokio.workspace = true
+tokio-stream.workspace = true
+futures.workspace = true
+async-stream.workspace = true
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
+
+# Error handling
+thiserror.workspace = true
+anyhow.workspace = true
+
+# Logging
+tracing.workspace = true
+
+# HTTP
+reqwest.workspace = true
+
+# Pin projection
+pin-project.workspace = true

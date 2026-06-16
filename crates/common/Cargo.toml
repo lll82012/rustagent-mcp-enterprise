@@ -1,0 +1,34 @@
+[package]
+name = "common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared types, errors, and configuration for the rustagent platform"
+
+[dependencies]
+# Error handling
+thiserror.workspace = true
+anyhow.workspace = true
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
+
+# Config management
+config.workspace = true
+
+# UUID & time
+uuid.workspace = true
+chrono.workspace = true
+
+# Async
+tokio.workspace = true
+
+# Logging
+tracing.workspace = true
+
+# Web framework (for error → HTTP conversion)
+axum.workspace = true
+
+# Database (for error conversion)
+sqlx.workspace = true

@@ -1,0 +1,125 @@
+[package]
+name = "rustagent-mcp-enterprise"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description.workspace = true
+
+[dependencies]
+# Internal crates
+common = { path = "crates/common" }
+agent-core = { path = "crates/agent-core" }
+rag-service = { path = "crates/rag-service" }
+mcp-protocol = { path = "crates/mcp-protocol" }
+llm-client = { path = "crates/llm-client" }
+web-server = { path = "crates/web-server" }
+
+# Async
+tokio.workspace = true
+
+# Logging
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# Error handling
+anyhow.workspace = true
+
+[workspace]
+members = [
+    "crates/common",
+    "crates/llm-client",
+    "crates/mcp-protocol",
+    "crates/rag-service",
+    "crates/agent-core",
+    "crates/web-server",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["RustAgent Team <team@rustagent.dev>"]
+repository = "https://github.com/yourusername/rustagent-mcp-enterprise"
+description = "Production-grade Rust AI super-agent platform with RAG, MCP protocol, and multi-agent orchestration"
+
+[workspace.dependencies]
+# Async runtime
+tokio = { version = "1.40", features = ["full"] }
+tokio-stream = "0.1"
+tokio-util = "0.7"
+
+# Web framework
+axum = { version = "0.7", features = ["macros", "ws", "multipart"] }
+axum-extra = { version = "0.9", features = ["typed-header"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["cors", "trace", "limit", "timeout", "auth"] }
+hyper = { version = "1", features = ["full"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+
+# LLM / AI
+async-openai = "0.21"
+
+# Vector database
+qdrant-client = "1.9"
+
+# Database
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid"] }
+
+# Config & env
+config = "0.14"
+dotenvy = "0.15"
+
+# Auth
+jsonwebtoken = "9"
+argon2 = "0.5"
+
+# Logging & tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-appender = "0.2"
+
+# Error handling
+thiserror = "1"
+anyhow = "1"
+
+# UUID
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# Text processing
+jieba = "0.1"      # Chinese word segmentation
+unicode-segmentation = "1"
+
+# Document parsing
+lopdf = "0.32"
+
+# HTTP client
+reqwest = { version = "0.12", features = ["json", "stream", "multipart"] }
+
+# Utilities
+async-stream = "0.3"
+dashmap = "6"
+futures = "0.3"
+pin-project = "1"
+bytes = "1"
+mime_guess = "2"
+mime = "0.3"
+
+# Testing
+tempfile = "3"
+pretty_assertions = "1"
+
+# JSON-RPC support (manual implementation with serde)
+# We implement MCP JSON-RPC 2.0 manually for full control
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,52 @@
+# Production environment configuration
+# IMPORTANT: All secrets should be set via environment variables, not in this file!
+
+[server]
+host = "0.0.0.0"
+port = 8080
+max_body_size = 52428800  # 50 MB
+timeout_secs = 60
+
+[database]
+url = "postgres://rustagent:${DB_PASSWORD}@postgres:5432/rustagent"
+max_connections = 20
+connect_timeout_secs = 10
+log_queries = false
+
+[qdrant]
+url = "http://qdrant:6334"
+collection_name = "rustagent_documents_prod"
+vector_dim = 1536
+distance = "Cosine"
+
+[llm]
+api_key = "${LLM_API_KEY}"
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o"
+embedding_model = "text-embedding-3-small"
+max_tokens = 4096
+temperature = 0.3
+timeout_secs = 180
+max_retries = 5
+
+[rag]
+chunk_size = 512
+chunk_overlap = 64
+top_k = 5
+similarity_threshold = 0.75
+vector_weight = 0.7
+max_document_size = 104857600  # 100 MB
+
+[auth]
+jwt_secret = "${JWT_SECRET}"
+token_expiry_secs = 3600  # 1 hour
+token_issuer = "rustagent-mcp"
+
+[rate_limit]
+requests_per_minute = 120
+burst_size = 20
+
+[logging]
+level = "info"
+format = "json"
+file_path = "/var/log/rustagent/app.log"

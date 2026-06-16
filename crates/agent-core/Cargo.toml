@@ -1,0 +1,35 @@
+[package]
+name = "agent-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Multi-agent orchestration engine with state machine, planning, execution, and memory"
+
+[dependencies]
+# Internal
+common = { path = "../common" }
+llm-client = { path = "../llm-client" }
+rag-service = { path = "../rag-service" }
+mcp-protocol = { path = "../mcp-protocol" }
+
+# Async
+tokio.workspace = true
+futures.workspace = true
+tokio-stream.workspace = true
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
+
+# Error handling
+thiserror.workspace = true
+anyhow.workspace = true
+
+# Logging
+tracing.workspace = true
+
+# UUID
+uuid.workspace = true
+
+# Chrono
+chrono.workspace = true

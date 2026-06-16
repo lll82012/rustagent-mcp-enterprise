@@ -1,0 +1,25 @@
+# Development environment configuration
+# Overrides values from default.toml
+
+[server]
+port = 8080
+
+[database]
+url = "postgres://rustagent:rustagent@localhost:5432/rustagent_dev"
+log_queries = true
+
+[llm]
+# Use a local or development API key
+# Set via: export RUSTAGENT__LLM__API_KEY="sk-..."
+base_url = "https://api.openai.com/v1"
+
+[qdrant]
+url = "http://localhost:6334"
+
+[logging]
+level = "debug"
+format = "pretty"
+
+[auth]
+jwt_secret = "dev-secret-do-not-use-in-production"
+token_expiry_secs = 86400

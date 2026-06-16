@@ -1,0 +1,105 @@
+version: "3.9"
+
+services:
+  # ─── RustAgent Application ───────────────────────────────────────────
+  rustagent:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: rustagent-app
+    ports:
+      - "8080:8080"
+    environment:
+      - RUN_MODE=production
+      - CONFIG_DIR=/app/config
+      - RUSTAGENT__SERVER__HOST=0.0.0.0
+      - RUSTAGENT__SERVER__PORT=8080
+      - RUSTAGENT__DATABASE__URL=postgres://rustagent:${DB_PASSWORD:-rustagent}@postgres:5432/rustagent
+      - RUSTAGENT__QDRANT__URL=http://qdrant:6334
+      - RUSTAGENT__LLM__API_KEY=${LLM_API_KEY}
+      - RUSTAGENT__LLM__BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
+      - RUSTAGENT__LLM__MODEL=${LLM_MODEL:-gpt-4o}
+      - RUSTAGENT__AUTH__JWT_SECRET=${JWT_SECRET:-change-me-in-production}
+      - RUSTAGENT__LOGGING__FORMAT=json
+      - RUST_LOG=info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - rustagent-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # ─── PostgreSQL ───────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: rustagent-postgres
+    environment:
+      - POSTGRES_USER=rustagent
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-rustagent}
+      - POSTGRES_DB=rustagent
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rustagent"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - rustagent-network
+
+  # ─── Qdrant Vector Database ──────────────────────────────────────────
+  qdrant:
+    image: qdrant/qdrant:v1.10.0
+    container_name: rustagent-qdrant
+    ports:
+      - "6333:6333"  # gRPC
+      - "6334:6334"  # HTTP REST
+    volumes:
+      - qdrant_data:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__GRPC_PORT=6333
+      - QDRANT__SERVICE__HTTP_PORT=6334
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6334/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - rustagent-network
+
+  # ─── Optional: Redis for distributed rate limiting ────────────────────
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: rustagent-redis
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - redis_data:/data
+  #   restart: unless-stopped
+  #   networks:
+  #     - rustagent-network
+
+volumes:
+  postgres_data:
+    driver: local
+  qdrant_data:
+    driver: local
+  # redis_data:
+  #   driver: local
+
+networks:
+  rustagent-network:
+    driver: bridge
