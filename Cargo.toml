@@ -72,7 +72,7 @@ async-openai = "0.21"
 qdrant-client = "1.9"
 
 # Database
-sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid", "migrate"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "mysql", "chrono", "uuid", "migrate"] }
 
 # Config & env
 config = "0.14"

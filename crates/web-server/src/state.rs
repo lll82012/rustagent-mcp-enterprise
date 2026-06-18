@@ -7,7 +7,7 @@ use agent_core::AgentOrchestrator;
 use common::AppConfig;
 use mcp_protocol::McpServer;
 use rag_service::RagService;
-use sqlx::PgPool;
+use sqlx::mysql::MySqlPool;
 use std::sync::Arc;
 
 use crate::auth::AuthService;
@@ -22,7 +22,7 @@ pub struct AppState {
     pub config: AppConfig,
 
     /// Database connection pool (None if PostgreSQL is unavailable)
-    pub db: Option<PgPool>,
+    pub db: Option<MySqlPool>,
 
     /// JWT authentication service
     pub auth_service: Arc<AuthService>,
@@ -44,7 +44,7 @@ impl AppState {
     /// Create a new application state.
     pub fn new(
         config: AppConfig,
-        db: Option<PgPool>,
+        db: Option<MySqlPool>,
         auth_service: Arc<AuthService>,
         agent: Arc<AgentOrchestrator>,
         rag_service: Option<Arc<RagService>>,

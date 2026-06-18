@@ -69,9 +69,43 @@ pub async fn register(
 
     let db = match &state.db {
         Some(db) => db,
-        None => return (StatusCode::SERVICE_UNAVAILABLE, Json(serde_json::json!({
-            "success": false, "error": "Database not available — persistence is disabled"
-        }))),
+        None => {
+            // Degraded mode: accept registration without persistence
+            // User will be lost on restart — just for testing
+            let password_hash = match crate::auth::AuthService::hash_password(&req.password) {
+                Ok(h) => h,
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                    "success": false, "error": e.to_string()
+                }))),
+            };
+            // Generate a deterministic-ish user ID
+            let user_id = Uuid::new_v4();
+            let role = "user";
+            let token = match state.auth_service.generate_token(user_id, &req.username, role) {
+                Ok(t) => t,
+                Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                    "success": false, "error": e.to_string()
+                }))),
+            };
+            tracing::warn!("Registration in degraded mode (no DB) — user '{}' will be lost on restart", req.username);
+            return (StatusCode::CREATED, Json(serde_json::json!({
+                "success": true,
+                "message": "Registered in demo mode (no persistence — user will be lost on restart)",
+                "data": {
+                    "token": token,
+                    "token_type": "Bearer",
+                    "expires_in": state.config.auth.token_expiry_secs,
+                    "user": {
+                        "id": user_id,
+                        "username": req.username,
+                        "email": req.email,
+                        "role": role,
+                        "is_active": true,
+                        "created_at": chrono::Utc::now(),
+                    }
+                }
+            })));
+        }
     };
 
     // Check for existing username or email
@@ -98,8 +132,9 @@ pub async fn register(
     match database::repositories::users::create_user(db, &req.username, &req.email, &password_hash).await {
         Ok(user) => {
             // Auto-login: generate token
-            let role = if user.is_admin { "admin" } else { "user" };
-            match state.auth_service.generate_token(user.id, &user.username, role) {
+            let user_uuid = Uuid::parse_str(&user.id).unwrap_or_else(|_| Uuid::new_v4());
+            let role = if user.is_admin != 0 { "admin" } else { "user" };
+            match state.auth_service.generate_token(user_uuid, &user.username, role) {
                 Ok(token) => (StatusCode::CREATED, Json(serde_json::json!({
                     "success": true,
                     "data": {
@@ -111,7 +146,7 @@ pub async fn register(
                             "username": user.username,
                             "email": user.email,
                             "role": role,
-                            "is_active": user.is_active,
+                            "is_active": user.is_active != 0,
                             "created_at": user.created_at,
                         }
                     }
@@ -180,8 +215,8 @@ pub async fn login(
         }))),
     };
 
-    // Check if active
-    if !user.is_active {
+    // Check if active (MySQL returns i8: 0 or 1)
+    if user.is_active == 0 {
         return (StatusCode::FORBIDDEN, Json(serde_json::json!({
             "success": false, "error": "Account is disabled"
         })));
@@ -197,8 +232,9 @@ pub async fn login(
     }
 
     // Generate token
-    let role = if user.is_admin { "admin" } else { "user" };
-    match state.auth_service.generate_token(user.id, &user.username, role) {
+    let user_uuid = Uuid::parse_str(&user.id).unwrap_or_else(|_| Uuid::new_v4());
+    let role = if user.is_admin != 0 { "admin" } else { "user" };
+    match state.auth_service.generate_token(user_uuid, &user.username, role) {
         Ok(token) => (StatusCode::OK, Json(serde_json::json!({
             "success": true,
             "data": {
@@ -210,7 +246,7 @@ pub async fn login(
                     "username": user.username,
                     "email": user.email,
                     "role": role,
-                    "is_active": user.is_active,
+                    "is_active": user.is_active != 0,
                     "created_at": user.created_at,
                 }
             }
@@ -240,7 +276,7 @@ pub async fn me(
 
     match database::repositories::users::find_by_id(db, user.user_id).await {
         Ok(Some(u)) => {
-            let role = if u.is_admin { "admin" } else { "user" };
+            let role = if u.is_admin != 0 { "admin" } else { "user" };
             (StatusCode::OK, Json(serde_json::json!({
                 "success": true,
                 "data": {
@@ -248,7 +284,7 @@ pub async fn me(
                     "username": u.username,
                     "email": u.email,
                     "role": role,
-                    "is_active": u.is_active,
+                    "is_active": u.is_active != 0,
                     "created_at": u.created_at,
                 }
             })))
@@ -745,13 +781,13 @@ pub async fn list_users(
     match database::repositories::users::list_users(db, page, page_size).await {
         Ok((users, total)) => {
             let user_list: Vec<serde_json::Value> = users.iter().map(|u| {
-                let role = if u.is_admin { "admin" } else { "user" };
+                let role = if u.is_admin != 0 { "admin" } else { "user" };
                 serde_json::json!({
                     "id": u.id,
                     "username": u.username,
                     "email": u.email,
                     "role": role,
-                    "is_active": u.is_active,
+                    "is_active": u.is_active != 0,
                     "created_at": u.created_at,
                 })
             }).collect();

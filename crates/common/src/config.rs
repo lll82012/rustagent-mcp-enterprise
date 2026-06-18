@@ -224,7 +224,7 @@ fn default_timeout() -> u64 {
     30
 }
 fn default_database_url() -> String {
-    "postgres://rustagent:rustagent@localhost:5432/rustagent".into()
+    "mysql://root:@localhost:3306/rustagent".into()
 }
 fn default_max_connections() -> u32 {
     10

@@ -33,7 +33,7 @@ use memory::MemoryManager;
 use mcp_protocol::McpToolExecutor;
 use planner::Planner;
 use rag_service::RagService;
-use sqlx::PgPool;
+use sqlx::MySqlPool;
 use state_machine::AgentStateMachine;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -73,7 +73,7 @@ impl AgentOrchestrator {
         tool_executor: Option<Arc<McpToolExecutor>>,
         max_retries: u32,
         vector_weight: f32,
-        db: Option<PgPool>,
+        db: Option<MySqlPool>,
     ) -> Self {
         let llm_clone = llm.clone();
         let state_machine = AgentStateMachine::new(max_retries);

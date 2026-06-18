@@ -1,14 +1,9 @@
 //! Database layer for RustAgent MCP Enterprise.
 //!
-//! Provides PostgreSQL connection pool management, migration running,
+//! Provides MySQL connection pool management, migration running,
 //! and typed repositories for all domain entities.
 //!
-//! # Architecture
-//!
-//! Each repository operates on `&PgPool` for read operations and
-//! `&mut Transaction` for write operations within a transaction scope.
-//! UUIDs are generated in the application layer (via `uuid::Uuid::new_v4()`)
-//! to avoid dependency on PostgreSQL extensions.
+//! Uses `CHAR(36)` for UUIDs (stored as strings) for maximum compatibility.
 
 pub mod pool;
 pub mod repositories;

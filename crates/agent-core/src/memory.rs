@@ -2,14 +2,14 @@
 //!
 //! Implements two-tier memory:
 //! - **Short-term** — In-memory conversation history (last N messages, HashMap)
-//! - **Long-term** — PostgreSQL-backed persistent storage (optional, via PgPool)
+//! - **Long-term** — PostgreSQL-backed persistent storage (optional, via MySqlPool)
 //!
 //! When a database pool is provided, messages are persisted to PostgreSQL
 //! on every `add_message()` call, and `get_history()` falls back to the
 //! database for complete history beyond the in-memory window.
 
 use common::{ChatMessage, MessageRole};
-use sqlx::PgPool;
+use sqlx::MySqlPool;
 use std::collections::HashMap;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -28,7 +28,7 @@ pub struct MemoryManager {
     /// System prompts: conversation_id → custom system prompt
     system_prompts: RwLock<HashMap<Uuid, String>>,
     /// Optional database pool for persistence
-    db: Option<PgPool>,
+    db: Option<MySqlPool>,
 }
 
 impl MemoryManager {
@@ -42,7 +42,7 @@ impl MemoryManager {
     }
 
     /// Create a new memory manager with PostgreSQL persistence.
-    pub fn with_db(db: PgPool) -> Self {
+    pub fn with_db(db: MySqlPool) -> Self {
         Self {
             short_term: RwLock::new(HashMap::new()),
             system_prompts: RwLock::new(HashMap::new()),
@@ -58,12 +58,11 @@ impl MemoryManager {
         // Persist to database if available
         if let Some(ref db) = self.db {
             let _ = sqlx::query(
-                "INSERT INTO messages (id, conversation_id, role, content, tool_name, tool_call_id)
-                 VALUES ($1, $2, $3, $4, $5, $6)
-                 ON CONFLICT (id) DO NOTHING"
+                "INSERT IGNORE INTO messages (id, conversation_id, role, content, tool_name, tool_call_id)
+                 VALUES (?, ?, ?, ?, ?, ?)"
             )
-            .bind(message.id)
-            .bind(conversation_id)
+            .bind(message.id.to_string())
+            .bind(conversation_id.to_string())
             .bind(message.role.to_string())
             .bind(&message.content)
             .bind(&message.tool_name)
@@ -137,9 +136,9 @@ impl MemoryManager {
         if let Some(ref db) = self.db {
             if let Ok(rows) = sqlx::query_as::<_, MessageRow>(
                 "SELECT id, conversation_id, role, content, tool_name, tool_call_id, token_count, created_at
-                 FROM messages WHERE conversation_id = $1 ORDER BY created_at ASC LIMIT 100"
+                 FROM messages WHERE conversation_id = ? ORDER BY created_at ASC LIMIT 100"
             )
-            .bind(conversation_id)
+            .bind(conversation_id.to_string())
             .fetch_all(db)
             .await
             {
@@ -165,8 +164,8 @@ impl MemoryManager {
 
         // Also delete from database
         if let Some(ref db) = self.db {
-            let _ = sqlx::query("DELETE FROM messages WHERE conversation_id = $1")
-                .bind(conversation_id)
+            let _ = sqlx::query("DELETE FROM messages WHERE conversation_id = ?")
+                .bind(conversation_id.to_string())
                 .execute(db)
                 .await;
         }
@@ -188,8 +187,8 @@ impl Default for MemoryManager {
 /// Row type for loading messages from PostgreSQL.
 #[derive(Debug, sqlx::FromRow)]
 struct MessageRow {
-    id: Uuid,
-    conversation_id: Uuid,
+    id: String,
+    conversation_id: String,
     role: String,
     content: String,
     tool_name: Option<String>,
@@ -201,8 +200,8 @@ struct MessageRow {
 impl From<MessageRow> for ChatMessage {
     fn from(r: MessageRow) -> Self {
         ChatMessage {
-            id: r.id,
-            conversation_id: r.conversation_id,
+            id: Uuid::parse_str(&r.id).unwrap_or_else(|_| Uuid::new_v4()),
+            conversation_id: Uuid::parse_str(&r.conversation_id).unwrap_or_else(|_| Uuid::new_v4()),
             role: match r.role.as_str() {
                 "system" => MessageRole::System,
                 "user" => MessageRole::User,
