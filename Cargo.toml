@@ -30,6 +30,7 @@ dotenvy.workspace = true
 [workspace]
 members = [
     "crates/common",
+    "crates/database",
     "crates/llm-client",
     "crates/mcp-protocol",
     "crates/rag-service",
@@ -71,7 +72,7 @@ async-openai = "0.21"
 qdrant-client = "1.9"
 
 # Database
-sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid", "migrate"] }
 
 # Config & env
 config = "0.14"

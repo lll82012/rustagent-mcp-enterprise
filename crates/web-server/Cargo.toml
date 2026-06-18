@@ -8,6 +8,7 @@ description = "Axum-based REST API server with JWT auth, SSE streaming, and rate
 [dependencies]
 # Internal
 common = { path = "../common" }
+database = { path = "../database" }
 agent-core = { path = "../agent-core" }
 rag-service = { path = "../rag-service" }
 mcp-protocol = { path = "../mcp-protocol" }
@@ -52,6 +53,9 @@ bytes.workspace = true
 # MIME
 mime_guess.workspace = true
 mime.workspace = true
+
+# Database
+sqlx.workspace = true
 
 # HTTP client (for proxying)
 reqwest.workspace = true

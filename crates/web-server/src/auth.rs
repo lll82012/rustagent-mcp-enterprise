@@ -27,6 +27,8 @@ pub struct Claims {
     pub sub: String,
     /// Username
     pub username: String,
+    /// User role
+    pub role: String,
     /// Issued at timestamp
     pub iat: usize,
     /// Expiration timestamp
@@ -58,12 +60,13 @@ impl AuthService {
         }
     }
 
-    /// Generate a JWT token for a user.
-    pub fn generate_token(&self, user_id: Uuid, username: &str) -> Result<String, AppError> {
+    /// Generate a JWT token for a user with the given role.
+    pub fn generate_token(&self, user_id: Uuid, username: &str, role: &str) -> Result<String, AppError> {
         let now = Utc::now();
         let claims = Claims {
             sub: user_id.to_string(),
             username: username.to_string(),
+            role: role.to_string(),
             iat: now.timestamp() as usize,
             exp: (now + self.expiry).timestamp() as usize,
             iss: self.issuer.clone(),
@@ -121,21 +124,24 @@ pub struct LoginRequest {
     pub password: String,
 }
 
-/// Login response.
-#[derive(Debug, Serialize)]
-pub struct LoginResponse {
-    pub token: String,
-    pub token_type: String,
-    pub expires_in: i64,
-    pub user_id: String,
-    pub username: String,
-}
-
 /// Authenticated user extracted from a JWT token.
 ///
 /// Can be used as an Axum extractor on protected routes.
 #[derive(Debug, Clone)]
 pub struct AuthenticatedUser {
+    pub user_id: Uuid,
+    pub username: String,
+    pub role: String,
+}
+
+/// Admin user extracted from JWT — rejects non-admin users.
+///
+/// Usage:
+/// ```ignore
+/// async fn admin_route(_admin: RequireAdmin) -> impl IntoResponse { ... }
+/// ```
+#[derive(Debug, Clone)]
+pub struct RequireAdmin {
     pub user_id: Uuid,
     pub username: String,
 }
@@ -183,7 +189,8 @@ impl FromRequestParts<Arc<crate::state::AppState>> for AuthenticatedUser
                 let user_id = Uuid::parse_str(&claims.sub).unwrap_or_else(|_| Uuid::nil());
                 Ok(AuthenticatedUser {
                     user_id,
-                    username: claims.username,
+                    username: claims.username.clone(),
+                    role: claims.role.clone(),
                 })
             }
             Err(e) => {
@@ -201,6 +208,35 @@ impl FromRequestParts<Arc<crate::state::AppState>> for AuthenticatedUser
     }
 }
 
+/// Axum extractor that validates JWT and requires admin role.
+#[axum::async_trait]
+impl FromRequestParts<Arc<crate::state::AppState>> for RequireAdmin
+{
+    type Rejection = Response;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<crate::state::AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        // First, authenticate as normal user
+        let user = AuthenticatedUser::from_request_parts(parts, state).await?;
+
+        // Then, check admin role
+        if user.role != "admin" {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({"error": "Admin access required"})),
+            )
+                .into_response());
+        }
+
+        Ok(RequireAdmin {
+            user_id: user.user_id,
+            username: user.username,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,11 +246,12 @@ mod tests {
         let auth = AuthService::new("test-secret-key-for-jwt-signing", 3600, "test");
         let user_id = Uuid::new_v4();
 
-        let token = auth.generate_token(user_id, "testuser").unwrap();
+        let token = auth.generate_token(user_id, "testuser", "user").unwrap();
         let claims = auth.validate_token(&token).unwrap();
 
         assert_eq!(claims.sub, user_id.to_string());
         assert_eq!(claims.username, "testuser");
+        assert_eq!(claims.role, "user");
         assert_eq!(claims.iss, "test");
     }
 

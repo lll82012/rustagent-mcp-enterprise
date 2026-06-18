@@ -31,5 +31,8 @@ tracing.workspace = true
 # UUID
 uuid.workspace = true
 
+# Database
+sqlx.workspace = true
+
 # Chrono
 chrono.workspace = true

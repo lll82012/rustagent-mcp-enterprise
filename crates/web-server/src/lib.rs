@@ -31,6 +31,21 @@ use tracing::info;
 /// Initializes all services, builds the router, and starts listening
 /// for HTTP requests. This function blocks until the server shuts down.
 pub async fn start_server(config: AppConfig) -> anyhow::Result<()> {
+    // ─── Initialize database ─────────────────────────────────────────────
+
+    let db_pool = database::init_pool(
+        &config.database.url,
+        config.database.max_connections,
+    )
+    .await;
+
+    // Run migrations if database is available
+    if let Some(ref pool) = db_pool {
+        if let Err(e) = database::run_migrations(pool).await {
+            tracing::warn!("Database migration failed (continuing): {}", e);
+        }
+    }
+
     // ─── Initialize services ───────────────────────────────────────────
 
     // Auth service
@@ -84,18 +99,20 @@ pub async fn start_server(config: AppConfig) -> anyhow::Result<()> {
     ));
     mcp_protocol::register_builtin_tools(&mcp_server).await;
 
-    // Agent orchestrator
-    let agent = Arc::new(agent_core::AgentOrchestrator::new(
+    // Agent orchestrator — with database persistence if available
+    let agent = Arc::new(agent_core::AgentOrchestrator::with_db(
         llm_client,
         rag_service.clone(),
         None, // MCP tool executor (created separately if needed)
         config.llm.max_retries,
         config.rag.vector_weight,
+        db_pool.clone(),
     ));
 
     // Application state
     let state = Arc::new(AppState::new(
         config.clone(),
+        db_pool,
         auth_service,
         agent,
         rag_service,

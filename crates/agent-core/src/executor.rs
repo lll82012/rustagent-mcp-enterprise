@@ -63,13 +63,13 @@ impl ExecutionContext {
 /// The Executor agent — carries out plan steps.
 pub struct Executor {
     /// LLM client for response generation
-    llm: Arc<LlmClient>,
+    pub(crate) llm: Arc<LlmClient>,
     /// RAG service for knowledge retrieval
-    rag_service: Option<Arc<RagService>>,
+    pub(crate) rag_service: Option<Arc<RagService>>,
     /// MCP tool executor
-    tool_executor: Option<Arc<McpToolExecutor>>,
+    pub(crate) tool_executor: Option<Arc<McpToolExecutor>>,
     /// Vector weight for hybrid search
-    vector_weight: f32,
+    pub(crate) vector_weight: f32,
 }
 
 impl Executor {

@@ -1,13 +1,15 @@
 //! Conversation memory management for AI agents.
 //!
 //! Implements two-tier memory:
-//! - **Short-term** — In-memory conversation history (last N messages)
-//! - **Long-term** — PostgreSQL-backed persistent storage
+//! - **Short-term** — In-memory conversation history (last N messages, HashMap)
+//! - **Long-term** — PostgreSQL-backed persistent storage (optional, via PgPool)
 //!
-//! The agent uses memory to maintain context across turns and
-//! to make informed decisions based on conversation history.
+//! When a database pool is provided, messages are persisted to PostgreSQL
+//! on every `add_message()` call, and `get_history()` falls back to the
+//! database for complete history beyond the in-memory window.
 
 use common::{ChatMessage, MessageRole};
+use sqlx::PgPool;
 use std::collections::HashMap;
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -19,47 +21,73 @@ const MAX_SHORT_TERM_MESSAGES: usize = 50;
 ///
 /// Thread-safe: uses internal RwLock for concurrent access.
 /// Each conversation has its own short-term memory buffer.
+/// Optionally persists to PostgreSQL when a pool is provided.
 pub struct MemoryManager {
     /// Short-term memory: conversation_id → messages
     short_term: RwLock<HashMap<Uuid, Vec<ChatMessage>>>,
     /// System prompts: conversation_id → custom system prompt
     system_prompts: RwLock<HashMap<Uuid, String>>,
+    /// Optional database pool for persistence
+    db: Option<PgPool>,
 }
 
 impl MemoryManager {
-    /// Create a new memory manager.
+    /// Create a new memory manager without persistence.
     pub fn new() -> Self {
         Self {
             short_term: RwLock::new(HashMap::new()),
             system_prompts: RwLock::new(HashMap::new()),
+            db: None,
         }
     }
 
-    /// Add a message to a conversation's short-term memory.
+    /// Create a new memory manager with PostgreSQL persistence.
+    pub fn with_db(db: PgPool) -> Self {
+        Self {
+            short_term: RwLock::new(HashMap::new()),
+            system_prompts: RwLock::new(HashMap::new()),
+            db: Some(db),
+        }
+    }
+
+    /// Add a message to a conversation's memory.
     ///
+    /// Stores in both the in-memory buffer and (if configured) PostgreSQL.
     /// Automatically trims old messages if the buffer exceeds the maximum size.
     pub async fn add_message(&self, conversation_id: Uuid, message: ChatMessage) {
+        // Persist to database if available
+        if let Some(ref db) = self.db {
+            let _ = sqlx::query(
+                "INSERT INTO messages (id, conversation_id, role, content, tool_name, tool_call_id)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (id) DO NOTHING"
+            )
+            .bind(message.id)
+            .bind(conversation_id)
+            .bind(message.role.to_string())
+            .bind(&message.content)
+            .bind(&message.tool_name)
+            .bind(&message.tool_call_id)
+            .execute(db)
+            .await;
+        }
+
+        // Store in short-term memory
         let mut memory = self.short_term.write().await;
         let messages = memory.entry(conversation_id).or_default();
-
         messages.push(message);
 
         // Trim to max size, keeping system messages
         while messages.len() > MAX_SHORT_TERM_MESSAGES {
-            // Remove the oldest non-system message
             if let Some(pos) = messages.iter().position(|m| m.role != MessageRole::System) {
                 messages.remove(pos);
             } else {
-                // If all are system messages, remove the oldest
                 messages.remove(0);
             }
         }
     }
 
     /// Get all messages for a conversation (formatted for LLM).
-    ///
-    /// Returns messages as (role, content) tuples suitable for the LLM client.
-    /// Includes the system prompt as the first message if set.
     pub async fn get_messages_for_llm(&self, conversation_id: Uuid) -> Vec<(String, String)> {
         let memory = self.short_term.read().await;
         let prompts = self.system_prompts.read().await;
@@ -93,17 +121,55 @@ impl MemoryManager {
     }
 
     /// Get conversation history.
+    ///
+    /// Returns from in-memory cache. If the cache is empty and a database
+    /// is configured, loads from PostgreSQL.
     pub async fn get_history(&self, conversation_id: Uuid) -> Vec<ChatMessage> {
         let memory = self.short_term.read().await;
-        memory.get(&conversation_id).cloned().unwrap_or_default()
+        if let Some(msgs) = memory.get(&conversation_id) {
+            if !msgs.is_empty() {
+                return msgs.clone();
+            }
+        }
+        drop(memory);
+
+        // Fall back to database
+        if let Some(ref db) = self.db {
+            if let Ok(rows) = sqlx::query_as::<_, MessageRow>(
+                "SELECT id, conversation_id, role, content, tool_name, tool_call_id, token_count, created_at
+                 FROM messages WHERE conversation_id = $1 ORDER BY created_at ASC LIMIT 100"
+            )
+            .bind(conversation_id)
+            .fetch_all(db)
+            .await
+            {
+                let msgs: Vec<ChatMessage> = rows.into_iter().map(|r| r.into()).collect();
+                if !msgs.is_empty() {
+                    // Populate cache
+                    let mut memory = self.short_term.write().await;
+                    memory.insert(conversation_id, msgs.clone());
+                }
+                return msgs;
+            }
+        }
+
+        Vec::new()
     }
 
-    /// Clear short-term memory for a conversation.
+    /// Clear memory for a conversation.
     pub async fn clear_conversation(&self, conversation_id: Uuid) {
         let mut memory = self.short_term.write().await;
         memory.remove(&conversation_id);
         let mut prompts = self.system_prompts.write().await;
         prompts.remove(&conversation_id);
+
+        // Also delete from database
+        if let Some(ref db) = self.db {
+            let _ = sqlx::query("DELETE FROM messages WHERE conversation_id = $1")
+                .bind(conversation_id)
+                .execute(db)
+                .await;
+        }
     }
 
     /// Get the number of messages in a conversation.
@@ -119,9 +185,40 @@ impl Default for MemoryManager {
     }
 }
 
+/// Row type for loading messages from PostgreSQL.
+#[derive(Debug, sqlx::FromRow)]
+struct MessageRow {
+    id: Uuid,
+    conversation_id: Uuid,
+    role: String,
+    content: String,
+    tool_name: Option<String>,
+    tool_call_id: Option<String>,
+    token_count: Option<i32>,
+    created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<MessageRow> for ChatMessage {
+    fn from(r: MessageRow) -> Self {
+        ChatMessage {
+            id: r.id,
+            conversation_id: r.conversation_id,
+            role: match r.role.as_str() {
+                "system" => MessageRole::System,
+                "user" => MessageRole::User,
+                "assistant" => MessageRole::Assistant,
+                "tool" => MessageRole::Tool,
+                _ => MessageRole::User,
+            },
+            content: r.content,
+            tool_name: r.tool_name,
+            tool_call_id: r.tool_call_id,
+            created_at: r.created_at,
+        }
+    }
+}
+
 /// Default system prompt for the AI agent.
-///
-/// Configures the agent's persona, capabilities, and constraints.
 pub const DEFAULT_SYSTEM_PROMPT: &str = r#"You are RustAgent, an enterprise AI assistant with the following capabilities:
 
 1. **Knowledge Retrieval (RAG)**: You can search through uploaded documents to find relevant information. Always cite your sources when using retrieved information.
@@ -162,18 +259,10 @@ mod tests {
         let manager = MemoryManager::new();
         let conv_id = Uuid::new_v4();
 
-        manager
-            .add_message(conv_id, make_message(conv_id, MessageRole::User, "Hello"))
-            .await;
-        manager
-            .add_message(
-                conv_id,
-                make_message(conv_id, MessageRole::Assistant, "Hi there!"),
-            )
-            .await;
+        manager.add_message(conv_id, make_message(conv_id, MessageRole::User, "Hello")).await;
+        manager.add_message(conv_id, make_message(conv_id, MessageRole::Assistant, "Hi there!")).await;
 
         let messages = manager.get_messages_for_llm(conv_id).await;
-        // Should have system prompt + 2 messages = 3 entries
         assert_eq!(messages.len(), 3);
         assert_eq!(messages[0].0, "system");
         assert_eq!(messages[1].0, "user");
@@ -184,9 +273,7 @@ mod tests {
         let manager = MemoryManager::new();
         let conv_id = Uuid::new_v4();
 
-        manager
-            .set_system_prompt(conv_id, "Custom prompt".into())
-            .await;
+        manager.set_system_prompt(conv_id, "Custom prompt".into()).await;
 
         let messages = manager.get_messages_for_llm(conv_id).await;
         assert_eq!(messages[0].1, "Custom prompt");
@@ -197,9 +284,7 @@ mod tests {
         let manager = MemoryManager::new();
         let conv_id = Uuid::new_v4();
 
-        manager
-            .add_message(conv_id, make_message(conv_id, MessageRole::User, "Test"))
-            .await;
+        manager.add_message(conv_id, make_message(conv_id, MessageRole::User, "Test")).await;
         assert_eq!(manager.message_count(conv_id).await, 1);
 
         manager.clear_conversation(conv_id).await;

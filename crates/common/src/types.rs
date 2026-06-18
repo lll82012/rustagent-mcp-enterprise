@@ -355,6 +355,83 @@ impl<T: Serialize> ApiResponse<T> {
     }
 }
 
+// ─── Auth & User Management ──────────────────────────────────────────────────────
+
+/// User registration request.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RegisterRequest {
+    /// Desired username
+    pub username: String,
+    /// Email address
+    pub email: String,
+    /// Password (min 8 characters, stored hashed)
+    pub password: String,
+}
+
+/// User role for RBAC.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum UserRole {
+    Admin,
+    User,
+}
+
+impl std::fmt::Display for UserRole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            UserRole::Admin => write!(f, "admin"),
+            UserRole::User => write!(f, "user"),
+        }
+    }
+}
+
+/// Public user profile (safe to expose in API responses).
+#[derive(Debug, Clone, Serialize)]
+pub struct UserProfile {
+    pub id: Uuid,
+    pub username: String,
+    pub email: String,
+    pub role: UserRole,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Login response with JWT token.
+#[derive(Debug, Clone, Serialize)]
+pub struct LoginResponse {
+    pub token: String,
+    pub token_type: String,
+    pub expires_in: i64,
+    pub user: UserProfile,
+}
+
+/// Knowledge base management types.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateKnowledgeBaseRequest {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AddDocumentToKbRequest {
+    pub document_id: Uuid,
+}
+
+/// Conversation update request.
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateConversationRequest {
+    pub title: String,
+}
+
+/// API key creation request.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateApiKeyRequest {
+    pub name: String,
+    #[serde(default)]
+    pub expires_in_days: Option<i32>,
+}
+
 // ─── Default Helpers ──────────────────────────────────────────────────────────
 
 fn default_true() -> bool {

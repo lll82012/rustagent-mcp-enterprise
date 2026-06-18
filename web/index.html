@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RustAgent MCP Enterprise</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text-dim: #8b949e;
+  --primary: #1f6feb;
+  --primary-hover: #388bfd;
+  --green: #3fb950;
+  --red: #f85149;
+  --orange: #d2991d;
+  --radius: 8px;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --mono: 'SF Mono', 'Cascadia Code', Consolas, monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:var(--font);background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
+#app{display:flex;height:100vh}
+.sidebar{width:260px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+.sidebar-header{padding:20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.sidebar-header .logo{font-size:20px;font-weight:700}
+.sidebar-header .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex-shrink:0}
+.sidebar-nav{flex:1;padding:12px;display:flex;flex-direction:column;gap:4px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:var(--radius);cursor:pointer;color:var(--text-dim);transition:all .15s;border:none;background:none;font-size:14px;width:100%;text-align:left}
+.nav-item:hover{background:rgba(255,255,255,0.04);color:var(--text)}
+.nav-item.active{background:rgba(31,111,235,0.15);color:var(--primary)}
+.nav-item .icon{font-size:16px;width:20px;text-align:center}
+.sidebar-footer{padding:16px;border-top:1px solid var(--border);font-size:13px;color:var(--text-dim)}
+.sidebar-footer .user{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sidebar-footer .avatar{width:28px;height:28px;border-radius:50%;background:var(--primary);display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.toolbar{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;justify-content:space-between}
+.toolbar h2{font-size:16px;font-weight:600}
+.badge{background:rgba(31,111,235,0.15);color:var(--primary);padding:2px 10px;border-radius:12px;font-size:12px;font-weight:500}
+.content{flex:1;overflow-y:auto;padding:24px}
+/* Chat */
+.chat-container{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.msg{display:flex;gap:12px;animation:slideIn .2s ease}
+.msg.user{flex-direction:row-reverse}
+.msg-avatar{width:32px;height:32px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:14px}
+.msg.assistant .msg-avatar{background:rgba(63,185,80,0.15);color:var(--green)}
+.msg.user .msg-avatar{background:rgba(31,111,235,0.15);color:var(--primary)}
+.msg-body{max-width:75%;padding:12px 16px;border-radius:12px;line-height:1.6;font-size:14px}
+.msg.assistant .msg-body{background:var(--surface);border:1px solid var(--border)}
+.msg.user .msg-body{background:var(--primary);color:#fff}
+.msg-body p{margin:0 0 8px}
+.msg-body p:last-child{margin:0}
+.msg-body pre{background:rgba(0,0,0,0.3);border-radius:6px;padding:14px;overflow-x:auto;margin:8px 0;font-family:var(--mono);font-size:13px;line-height:1.5}
+.msg-body code{font-family:var(--mono);font-size:13px}
+.msg-body blockquote{border-left:3px solid var(--primary);padding-left:12px;color:var(--text-dim);margin:8px 0}
+.msg-body ul,.msg-body ol{padding-left:20px;margin:8px 0}
+.msg-body table{border-collapse:collapse;margin:8px 0;width:100%}
+.msg-body th,.msg-body td{border:1px solid var(--border);padding:8px 12px;text-align:left}
+.msg-body th{background:rgba(255,255,255,0.04)}
+@keyframes slideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.chat-input-area{max-width:860px;margin:0 auto;width:100%;padding:20px 0;display:flex;gap:12px}
+.chat-input-area textarea{flex:1;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;resize:none;font-size:14px;font-family:var(--font);outline:none;min-height:48px;max-height:150px}
+.chat-input-area textarea:focus{border-color:var(--primary)}
+.chat-input-area button{background:var(--primary);color:#fff;border:none;border-radius:var(--radius);padding:12px 20px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.chat-input-area button:hover{background:var(--primary-hover)}
+.chat-input-area button:disabled{background:var(--border);cursor:not-allowed}
+/* Typing indicator */
+.typing{display:flex;gap:4px;padding:8px 0}
+.typing span{width:6px;height:6px;background:var(--text-dim);border-radius:50%;animation:bounce 1.4s infinite}
+.typing span:nth-child(2){animation-delay:.2s}
+.typing span:nth-child(3){animation-delay:.4s}
+@keyframes bounce{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-6px)}}
+/* Cards */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.card h3{font-size:15px;margin-bottom:16px}
+.form-group{margin-bottom:14px}
+.form-group label{display:block;font-size:13px;color:var(--text-dim);margin-bottom:6px}
+.form-group input,.form-group textarea,.form-group select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:10px 14px;font-size:14px;font-family:var(--font);outline:none}
+.form-group input:focus,.form-group textarea:focus{border-color:var(--primary)}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:10px 18px;border-radius:var(--radius);font-size:14px;font-weight:500;cursor:pointer;border:none;transition:all .15s}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-primary:hover{background:var(--primary-hover)}
+.btn-danger{background:rgba(248,81,73,0.15);color:var(--red)}
+.btn-danger:hover{background:rgba(248,81,73,0.25)}
+.btn-ghost{background:transparent;color:var(--text-dim);border:1px solid var(--border)}
+.btn-ghost:hover{background:rgba(255,255,255,0.04);color:var(--text)}
+.btn-sm{padding:6px 12px;font-size:12px}
+/* Table */
+.table{width:100%;border-collapse:collapse;font-size:13px}
+.table th{text-align:left;color:var(--text-dim);font-weight:500;padding:8px 12px;border-bottom:1px solid var(--border)}
+.table td{padding:10px 12px;border-bottom:1px solid var(--border)}
+.table tr:hover td{background:rgba(255,255,255,0.02)}
+/* Grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}
+/* Toast */
+.toast{position:fixed;top:24px;right:24px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px 20px;z-index:1000;font-size:14px;animation:slideIn .3s ease;box-shadow:0 8px 24px rgba(0,0,0,0.3)}
+.toast.error{border-color:var(--red)}
+.toast.success{border-color:var(--green)}
+/* Auth */
+.auth-container{max-width:400px;margin:80px auto}
+.auth-tabs{display:flex;gap:0;margin-bottom:24px;border-radius:var(--radius);overflow:hidden;border:1px solid var(--border)}
+.auth-tab{flex:1;padding:12px;text-align:center;cursor:pointer;background:var(--surface);color:var(--text-dim);font-size:14px;font-weight:500;border:none;transition:all .15s}
+.auth-tab.active{background:var(--primary);color:#fff}
+/* Responsive */
+@media (max-width:768px){
+  .sidebar{width:200px}
+  .grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <span class="dot" id="status-dot"></span>
+      <span class="logo">🦀 RustAgent</span>
+    </div>
+    <nav class="sidebar-nav" id="nav">
+      <button class="nav-item active" data-page="chat"><span class="icon">💬</span> Chat</button>
+      <button class="nav-item" data-page="knowledge"><span class="icon">📚</span> Knowledge Base</button>
+      <button class="nav-item" data-page="tools"><span class="icon">🔧</span> Tools</button>
+      <button class="nav-item admin-only" data-page="admin" style="display:none"><span class="icon">⚙️</span> Admin</button>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="user"><div class="avatar" id="avatar">?</div><span id="username">Not logged in</span></div>
+      <div style="display:flex;gap:8px"><span class="badge" id="role-badge" style="display:none"></span><span class="badge" id="model-badge">...</span></div>
+      <button class="btn btn-ghost btn-sm" id="logout-btn" style="display:none;margin-top:8px;width:100%" onclick="logout()">Logout</button>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="toolbar"><h2 id="page-title">Chat</h2></div>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+<div id="toast-container"></div>
+
+<script>
+const API = 'http://localhost:8080/api';
+let token = localStorage.getItem('token');
+let currentUser = null;
+let currentPage = 'chat';
+let conversations = [];
+let activeConvId = null;
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+async function init() {
+  try {
+    const h = await fetch(API+'/health').then(r=>r.json());
+    document.getElementById('model-badge').textContent = h.config?.llm_model || 'idle';
+    document.getElementById('status-dot').style.background = h.status==='healthy' ? 'var(--green)' : 'var(--red)';
+  } catch(e) {
+    document.getElementById('status-dot').style.background = 'var(--red)';
+    document.getElementById('model-badge').textContent = 'offline';
+  }
+  if (token) {
+    try {
+      const r = await fetch(API+'/auth/me', {headers:{'Authorization':'Bearer '+token}}).then(r=>r.json());
+      if (r.success) { currentUser = r.data; updateUserUI(); }
+    } catch(e) { localStorage.removeItem('token'); token = null; }
+  }
+  navigate(token ? 'chat' : 'login');
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+function updateUserUI() {
+  if (!currentUser) return;
+  document.getElementById('username').textContent = currentUser.username;
+  document.getElementById('avatar').textContent = currentUser.username[0].toUpperCase();
+  document.getElementById('role-badge').style.display = 'inline';
+  document.getElementById('role-badge').textContent = currentUser.role || 'user';
+  document.getElementById('logout-btn').style.display = 'block';
+  if (currentUser.role === 'admin') {
+    document.querySelectorAll('.admin-only').forEach(el => el.style.display = '');
+  }
+}
+
+async function doLogin(username, password) {
+  const r = await fetch(API+'/auth/login', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username,password})
+  }).then(r=>r.json());
+  if (r.success) {
+    token = r.data.token;
+    localStorage.setItem('token', token);
+    currentUser = r.data.user;
+    updateUserUI();
+    navigate('chat');
+  } else {
+    toast(r.error || 'Login failed', 'error');
+  }
+}
+
+async function doRegister(username, email, password) {
+  const r = await fetch(API+'/auth/register', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username,email,password})
+  }).then(r=>r.json());
+  if (r.success) {
+    token = r.data.token;
+    localStorage.setItem('token', token);
+    currentUser = r.data.user;
+    updateUserUI();
+    navigate('chat');
+  } else {
+    toast(r.error || 'Registration failed', 'error');
+  }
+}
+
+function logout() {
+  localStorage.removeItem('token');
+  token = null; currentUser = null;
+  navigate('login');
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────────
+function navigate(page) {
+  currentPage = page;
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.page === page));
+  document.getElementById('page-title').textContent = page === 'chat' ? 'Chat' :
+    page === 'knowledge' ? 'Knowledge Base' : page === 'tools' ? 'Tools' : page === 'admin' ? 'Admin Panel' : 'Login';
+  if (page === 'login') renderLogin();
+  else if (page === 'chat') renderChat();
+  else if (page === 'knowledge') renderKnowledge();
+  else if (page === 'tools') renderTools();
+  else if (page === 'admin') renderAdmin();
+}
+
+document.getElementById('nav').addEventListener('click', e => {
+  const btn = e.target.closest('.nav-item');
+  if (btn && token) navigate(btn.dataset.page);
+});
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+function toast(msg, type='info') {
+  const el = document.createElement('div');
+  el.className = 'toast '+type;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+// ── API Helpers ───────────────────────────────────────────────────────────────
+async function api(method, path, body=null) {
+  const opts = {method, headers:{}};
+  if (token) opts.headers['Authorization'] = 'Bearer '+token;
+  if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  return fetch(API+path, opts).then(r=>r.json());
+}
+
+// ── Login Page ────────────────────────────────────────────────────────────────
+function renderLogin() {
+  document.getElementById('content').innerHTML = `
+    <div class="auth-container">
+      <div class="auth-tabs">
+        <button class="auth-tab active" onclick="switchAuthTab('login')">Login</button>
+        <button class="auth-tab" onclick="switchAuthTab('register')">Register</button>
+      </div>
+      <div class="card" id="auth-form"></div>
+    </div>`;
+  renderLoginForm();
+}
+
+function renderLoginForm() {
+  document.getElementById('auth-form').innerHTML = `
+    <h3>Welcome Back</h3>
+    <div class="form-group"><label>Username</label><input id="login-user" placeholder="Enter username"></div>
+    <div class="form-group"><label>Password</label><input id="login-pass" type="password" placeholder="Enter password" onkeydown="if(event.key==='Enter')submitLogin()"></div>
+    <button class="btn btn-primary" onclick="submitLogin()" style="width:100%">Login</button>`;
+}
+
+function renderRegisterForm() {
+  document.getElementById('auth-form').innerHTML = `
+    <h3>Create Account</h3>
+    <div class="form-group"><label>Username</label><input id="reg-user" placeholder="Min 3 characters"></div>
+    <div class="form-group"><label>Email</label><input id="reg-email" placeholder="your@email.com"></div>
+    <div class="form-group"><label>Password</label><input id="reg-pass" type="password" placeholder="Min 8 characters" onkeydown="if(event.key==='Enter')submitRegister()"></div>
+    <button class="btn btn-primary" onclick="submitRegister()" style="width:100%">Register</button>`;
+}
+
+function switchAuthTab(tab) {
+  document.querySelectorAll('.auth-tab').forEach(t => t.classList.toggle('active', t.textContent.toLowerCase().includes(tab)));
+  tab === 'login' ? renderLoginForm() : renderRegisterForm();
+}
+
+function submitLogin() {
+  doLogin(document.getElementById('login-user').value.trim(), document.getElementById('login-pass').value);
+}
+function submitRegister() {
+  const u = document.getElementById('reg-user').value.trim();
+  const e = document.getElementById('reg-email').value.trim();
+  const p = document.getElementById('reg-pass').value;
+  if (u.length < 3) return toast('Username must be at least 3 characters', 'error');
+  if (!e.includes('@')) return toast('Invalid email', 'error');
+  if (p.length < 8) return toast('Password must be at least 8 characters', 'error');
+  doRegister(u, e, p);
+}
+
+// ── Chat Page ─────────────────────────────────────────────────────────────────
+function renderChat() {
+  document.getElementById('content').innerHTML = `
+    <div class="chat-container" id="chat-messages">
+      <div style="text-align:center;color:var(--text-dim);padding:60px 0">
+        <div style="font-size:48px;margin-bottom:16px">🦀</div>
+        <div style="font-size:18px;font-weight:600;margin-bottom:8px">RustAgent MCP Enterprise</div>
+        <div style="font-size:14px">Multi-Agent AI with RAG + MCP Protocol</div>
+        <div style="margin-top:16px;font-size:13px">Type a message to start a conversation</div>
+      </div>
+    </div>
+    <div class="chat-input-area">
+      <textarea id="chat-input" placeholder="Type your message... (Enter to send, Shift+Enter for new line)" rows="1"
+        onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"></textarea>
+      <button id="send-btn" onclick="sendMessage()">Send</button>
+    </div>`;
+}
+
+async function sendMessage() {
+  const input = document.getElementById('chat-input');
+  const btn = document.getElementById('send-btn');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = ''; input.disabled = true; btn.disabled = true;
+  addChatMsg('user', msg);
+  const typing = addTyping();
+
+  try {
+    const r = await api('POST', '/chat', {message: msg, conversation_id: activeConvId, stream: false});
+    typing.remove();
+    if (r.success) {
+      activeConvId = r.data.conversation_id;
+      addChatMsg('assistant', r.data.content);
+    } else {
+      addChatMsg('assistant', '❌ '+(r.error||'Unknown error'));
+    }
+  } catch(e) {
+    typing.remove();
+    addChatMsg('assistant', '❌ Request failed: '+e.message);
+  }
+  input.disabled = false; btn.disabled = false; input.focus();
+}
+
+function addChatMsg(role, text) {
+  const container = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'msg '+role;
+  const avatar = role === 'assistant' ? '🦀' : '👤';
+  div.innerHTML = `<div class="msg-avatar">${avatar}</div><div class="msg-body">${renderMarkdown(text)}</div>`;
+  container.appendChild(div);
+  div.scrollIntoView({behavior:'smooth'});
+}
+
+function addTyping() {
+  const container = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'msg assistant';
+  div.innerHTML = `<div class="msg-avatar">🦀</div><div class="msg-body"><div class="typing"><span></span><span></span><span></span></div></div>`;
+  container.appendChild(div);
+  div.scrollIntoView({behavior:'smooth'});
+  return div;
+}
+
+// ── Simple Markdown Renderer ──────────────────────────────────────────────────
+function renderMarkdown(text) {
+  if (!text) return '';
+  let html = text
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    // Code blocks
+    .replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>')
+    // Inline code
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    // Bold
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    // Italic
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+    // Blockquote
+    .replace(/^&gt; (.*)$/gm, '<blockquote>$1</blockquote>')
+    // Headers
+    .replace(/^### (.+)$/gm, '<h3 style="font-size:15px;margin:12px 0 6px">$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2 style="font-size:17px;margin:14px 0 8px">$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1 style="font-size:19px;margin:16px 0 8px">$1</h1>')
+    // Lists
+    .replace(/^- (.+)$/gm, '<li>$1</li>')
+    .replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>')
+    // Horizontal rule
+    .replace(/^---$/gm, '<hr style="border:0;border-top:1px solid var(--border);margin:12px 0">')
+    // Links
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" style="color:var(--primary)">$1</a>')
+    // Paragraphs
+    .replace(/\n\n/g, '</p><p>');
+  return '<p>'+html+'</p>';
+}
+
+// ── Knowledge Base ────────────────────────────────────────────────────────────
+async function renderKnowledge() {
+  document.getElementById('content').innerHTML = `
+    <div class="grid" style="margin-bottom:24px">
+      <div class="card">
+        <h3>📤 Upload Document</h3>
+        <div class="form-group"><label>Select File</label><input type="file" id="file-input" accept=".txt,.md,.pdf,.json,.yaml,.toml,.rs,.py,.js,.ts,.html,.css"></div>
+        <button class="btn btn-primary" onclick="uploadDoc()">Upload</button>
+        <div id="upload-status" style="margin-top:12px;font-size:13px"></div>
+      </div>
+      <div class="card">
+        <h3>🔍 Search Knowledge Base</h3>
+        <div class="form-group"><input id="search-query" placeholder="Search documents..." onkeydown="if(event.key==='Enter')searchKB()"></div>
+        <button class="btn btn-primary" onclick="searchKB()">Search</button>
+        <div id="search-results" style="margin-top:12px;font-size:13px"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>📚 Documents</h3>
+      <div id="doc-list">Loading...</div>
+    </div>`;
+  loadDocuments();
+}
+
+async function loadDocuments() {
+  const el = document.getElementById('doc-list');
+  try {
+    const r = await api('GET', '/knowledge/documents');
+    if (!r.success || !r.data?.documents?.length) {
+      el.innerHTML = '<div style="color:var(--text-dim);text-align:center;padding:20px">No documents yet. Upload some!</div>';
+      return;
+    }
+    el.innerHTML = `<table class="table"><thead><tr><th>File</th><th>Type</th><th>Chunks</th><th>Size</th><th>Uploaded</th><th></th></tr></thead><tbody>
+      ${r.data.documents.map(d => `<tr>
+        <td><strong>${esc(d.filename)}</strong></td>
+        <td>${esc(d.mime_type)}</td>
+        <td>${d.chunk_count}</td>
+        <td>${(d.size_bytes/1024).toFixed(1)} KB</td>
+        <td>${new Date(d.created_at).toLocaleDateString()}</td>
+        <td><button class="btn btn-danger btn-sm" onclick="deleteDoc('${d.id}')">Delete</button></td>
+      </tr>`).join('')}</tbody></table>`;
+  } catch(e) {
+    el.innerHTML = '<div style="color:var(--red)">Failed to load documents</div>';
+  }
+}
+
+async function uploadDoc() {
+  const file = document.getElementById('file-input').files[0];
+  if (!file) return toast('Select a file first', 'error');
+  const el = document.getElementById('upload-status');
+  el.innerHTML = 'Uploading...';
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const r = await fetch(API+'/knowledge/documents', {
+      method:'POST', headers:{'Authorization':'Bearer '+token}, body: form
+    }).then(r=>r.json());
+    if (r.success) {
+      el.innerHTML = `✅ Uploaded! ${r.data.chunk_count} chunks created.`;
+      setTimeout(loadDocuments, 1000);
+    } else {
+      el.innerHTML = `❌ ${r.error||'Upload failed'}`;
+    }
+  } catch(e) {
+    el.innerHTML = `❌ ${e.message}`;
+  }
+}
+
+async function searchKB() {
+  const q = document.getElementById('search-query').value.trim();
+  if (!q) return;
+  const el = document.getElementById('search-results');
+  el.innerHTML = 'Searching...';
+  try {
+    const r = await api('POST', '/knowledge/search', {query: q, top_k: 5, threshold: 0.5});
+    if (r.success && r.data?.results?.length) {
+      el.innerHTML = r.data.results.map(s => `
+        <div style="margin-bottom:12px;padding:10px;background:var(--bg);border-radius:6px">
+          <div style="font-size:12px;color:var(--text-dim)">📄 ${esc(s.filename)} — chunk ${s.chunk_index} (score: ${s.score.toFixed(3)})</div>
+          <div style="margin-top:4px;font-size:13px">${esc(s.chunk_text.substring(0,200))}...</div>
+        </div>`).join('');
+    } else {
+      el.innerHTML = '<div style="color:var(--text-dim)">No results found.</div>';
+    }
+  } catch(e) {
+    el.innerHTML = `<div style="color:var(--red)">Search failed: ${e.message}</div>`;
+  }
+}
+
+async function deleteDoc(id) {
+  if (!confirm('Delete this document?')) return;
+  await api('DELETE', '/knowledge/documents/'+id);
+  loadDocuments();
+}
+
+// ── Tools ─────────────────────────────────────────────────────────────────────
+async function renderTools() {
+  document.getElementById('content').innerHTML = `<div class="card"><h3>🔧 MCP Tools</h3><div id="tools-list">Loading...</div></div>`;
+  try {
+    const r = await api('GET', '/tools');
+    if (r.success && r.data?.tools?.length) {
+      document.getElementById('tools-list').innerHTML = `
+        <table class="table"><thead><tr><th>Tool</th><th>Description</th></tr></thead><tbody>
+        ${r.data.tools.map(t => `<tr><td><strong>${esc(t.name)}</strong></td><td>${esc(t.description)}</td></tr>`).join('')}
+        </tbody></table>`;
+    } else {
+      document.getElementById('tools-list').innerHTML = '<div style="color:var(--text-dim)">No tools registered.</div>';
+    }
+  } catch(e) {
+    document.getElementById('tools-list').innerHTML = '<div style="color:var(--red)">Failed to load tools</div>';
+  }
+}
+
+// ── Admin ─────────────────────────────────────────────────────────────────────
+async function renderAdmin() {
+  if (!currentUser || currentUser.role !== 'admin') return navigate('chat');
+  document.getElementById('content').innerHTML = `
+    <div class="grid" style="margin-bottom:24px">
+      <div class="card"><h3>👥 Users</h3><div id="admin-users">Loading...</div></div>
+      <div class="card"><h3>📋 Audit Log</h3><div id="admin-audit">Loading...</div></div>
+    </div>`;
+  loadAdminUsers();
+  loadAdminAudit();
+}
+
+async function loadAdminUsers() {
+  try {
+    const r = await api('GET', '/admin/users?page_size=50');
+    if (r.success && r.data?.users) {
+      document.getElementById('admin-users').innerHTML = `
+        <table class="table"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Active</th></tr></thead><tbody>
+        ${r.data.users.map(u => `<tr>
+          <td><strong>${esc(u.username)}</strong></td>
+          <td style="font-size:12px">${esc(u.email)}</td>
+          <td><span class="badge">${u.role}</span></td>
+          <td>${u.is_active ? '✅' : '❌'}</td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+  } catch(e) { document.getElementById('admin-users').innerHTML = 'Failed to load'; }
+}
+
+async function loadAdminAudit() {
+  try {
+    const r = await api('GET', '/admin/audit?page_size=20');
+    if (r.success && r.data?.entries) {
+      document.getElementById('admin-audit').innerHTML = r.data.entries.map(e => `
+        <div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:12px">
+          <span class="badge">${esc(e.action)}</span> ${esc(e.resource)} — ${new Date(e.created_at).toLocaleString()}
+        </div>`).join('');
+    }
+  } catch(e) { document.getElementById('admin-audit').innerHTML = 'Failed to load'; }
+}
+
+function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ── Start ─────────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>

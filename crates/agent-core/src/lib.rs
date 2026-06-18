@@ -33,14 +33,12 @@ use memory::MemoryManager;
 use mcp_protocol::McpToolExecutor;
 use planner::Planner;
 use rag_service::RagService;
+use sqlx::PgPool;
 use state_machine::AgentStateMachine;
 use std::sync::Arc;
 use uuid::Uuid;
 
 /// The main orchestrator that coordinates all agent components.
-///
-/// `AgentOrchestrator` is the top-level entry point for processing user queries.
-/// It manages the full lifecycle: planning → retrieval → execution → summarization.
 pub struct AgentOrchestrator {
     /// LLM client shared across all agents
     llm: Arc<llm_client::LlmClient>,
@@ -52,17 +50,12 @@ pub struct AgentOrchestrator {
     planner: Planner,
     /// Step executor
     executor: Executor,
+    /// Optional MCP tool executor for dynamic tool discovery
+    tool_executor: Option<Arc<McpToolExecutor>>,
 }
 
 impl AgentOrchestrator {
     /// Create a new agent orchestrator.
-    ///
-    /// # Arguments
-    /// * `llm` - Shared LLM client
-    /// * `rag_service` - Optional RAG service for knowledge retrieval
-    /// * `tool_executor` - Optional MCP tool executor
-    /// * `max_retries` - Maximum retries on failure
-    /// * `vector_weight` - Weight for vector vs keyword in hybrid search
     pub fn new(
         llm: Arc<llm_client::LlmClient>,
         rag_service: Option<Arc<RagService>>,
@@ -70,32 +63,51 @@ impl AgentOrchestrator {
         max_retries: u32,
         vector_weight: f32,
     ) -> Self {
-        // Get available tools from the tool executor
-        let tools = Vec::new(); // Will be populated async
+        Self::with_db(llm, rag_service, tool_executor, max_retries, vector_weight, None)
+    }
 
+    /// Create a new agent orchestrator with database persistence.
+    pub fn with_db(
+        llm: Arc<llm_client::LlmClient>,
+        rag_service: Option<Arc<RagService>>,
+        tool_executor: Option<Arc<McpToolExecutor>>,
+        max_retries: u32,
+        vector_weight: f32,
+        db: Option<PgPool>,
+    ) -> Self {
         let llm_clone = llm.clone();
         let state_machine = AgentStateMachine::new(max_retries);
-        let planner = Planner::new(llm_clone.clone(), tools);
-        let executor = Executor::new(llm_clone, rag_service, tool_executor, vector_weight);
+
+        // Start with empty tools — they'll be refreshed before planning
+        let planner = Planner::new(llm_clone.clone(), Vec::new());
+        let executor = Executor::new(llm_clone, rag_service, tool_executor.clone(), vector_weight);
+
+        let memory = match db {
+            Some(pool) => MemoryManager::with_db(pool),
+            None => MemoryManager::new(),
+        };
 
         Self {
             llm,
-            memory: MemoryManager::new(),
+            memory,
             state_machine,
             planner,
             executor,
+            tool_executor,
         }
     }
 
+    /// Refresh the planner's tool list from the MCP tool executor.
+    async fn refresh_tools(&self) -> AppResult<()> {
+        if let Some(ref te) = self.tool_executor {
+            let tools = te.list_all_tools().await;
+            self.planner.set_tools(tools).await;
+            tracing::debug!("Refreshed agent tools from MCP executor");
+        }
+        Ok(())
+    }
+
     /// Process a user query through the full agent pipeline.
-    ///
-    /// # Pipeline
-    /// 1. Add user message to memory
-    /// 2. Transition to Planning state
-    /// 3. Create execution plan
-    /// 4. Execute plan steps
-    /// 5. Generate and return response
-    /// 6. Store response in memory
     pub async fn process_query(
         &self,
         conversation_id: Uuid,
@@ -120,15 +132,15 @@ impl AgentOrchestrator {
         };
         self.memory.add_message(conversation_id, user_msg).await;
 
-        // Step 1: Plan
+        // Step 1: Plan — refresh tools first
         self.state_machine.transition_to(AgentState::Planning).await?;
+        let _ = self.refresh_tools().await;
 
         let plan = match self.planner.create_plan(query).await {
             Ok(plan) => plan,
             Err(e) => {
                 tracing::error!("Planning failed: {}", e);
                 self.state_machine.handle_error().await?;
-                // If retry succeeded, try planning again
                 self.planner.create_plan(query).await.map_err(|e2| {
                     tracing::error!("Planning retry also failed: {}", e2);
                     e2
@@ -144,11 +156,13 @@ impl AgentOrchestrator {
         let conversation_history = self.memory.get_messages_for_llm(conversation_id).await;
 
         let result = match self.executor.execute_plan(&plan, &conversation_history).await {
-            Ok(result) => result,
+            Ok(result) => {
+                self.state_machine.increment_step().await;
+                result
+            }
             Err(e) => {
                 tracing::error!("Execution failed: {}", e);
                 self.state_machine.handle_error().await?;
-                // Retry execution
                 self.executor
                     .execute_plan(&plan, &conversation_history)
                     .await
@@ -164,7 +178,6 @@ impl AgentOrchestrator {
             .transition_to(AgentState::Summarizing)
             .await?;
 
-        // Store assistant response in memory
         let assistant_msg = ChatMessage {
             id: Uuid::new_v4(),
             conversation_id,
@@ -176,14 +189,12 @@ impl AgentOrchestrator {
         };
         self.memory.add_message(conversation_id, assistant_msg).await;
 
-        // Extract citations from context
         let citations = if !result.context.search_results.is_empty() {
             Some(RagService::get_citations(&result.context.search_results))
         } else {
             None
         };
 
-        // Extract tool calls from context
         let tool_calls = if !result.context.tool_results.is_empty() {
             Some(
                 result
@@ -210,15 +221,14 @@ impl AgentOrchestrator {
             content: result.response,
             citations,
             tool_calls,
-            usage: None, // Token usage tracked at LLM client level
+            usage: None,
         })
     }
 
     /// Process a query with streaming response.
     ///
-    /// Returns a stream of response chunks suitable for SSE delivery.
-    /// Note: Streaming bypasses the full plan→execute→summarize pipeline
-    /// for simplicity; it uses direct LLM chat with RAG context.
+    /// Streaming includes RAG context injection for better responses
+    /// while keeping the low-latency streaming experience.
     pub async fn process_query_stream(
         &self,
         conversation_id: Uuid,
@@ -249,7 +259,38 @@ impl AgentOrchestrator {
         };
         self.memory.add_message(conversation_id, user_msg).await;
 
-        let messages = self.memory.get_messages_for_llm(conversation_id).await;
+        // Attempt RAG retrieval for context injection
+        let rag_context = if let Some(ref executor_rag) = self.executor.rag_service {
+            let search_req = common::SearchRequest {
+                query: query.to_string(),
+                top_k: 3,
+                threshold: 0.5,
+                knowledge_base_ids: vec![],
+            };
+            match executor_rag.search(&search_req, 0.7).await {
+                Ok(results) if !results.is_empty() => {
+                    Some(rag_service::RagService::format_context(&results))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        // Get conversation messages and optionally inject RAG context
+        let mut messages = self.memory.get_messages_for_llm(conversation_id).await;
+
+        if let Some(context) = rag_context {
+            // Inject RAG context into the system prompt
+            if let Some((role, content)) = messages.first_mut() {
+                if role == "system" {
+                    *content = format!("{}\n\n## Relevant Knowledge Base Results\n{}", content, context);
+                }
+            }
+        }
+
+        // Refresh tools for streaming
+        let _ = self.refresh_tools().await;
 
         self.llm.chat_stream(&messages, None).await
     }
